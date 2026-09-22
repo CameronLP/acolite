@@ -557,7 +557,15 @@ def radcor(ncf, settings = None):
     cos_vza = np.cos(np.radians(vza))
 
     ## Load RSR dict
-    if sensor in ac.config['hyper_sensors']:
+    ## hyper: reused below at the import_luts() call - a hyperspectral sensor
+    ## (HYPSO) has no static registered RSR, so that call must be told
+    ## sensor=None (matching acolite_l2r.py's own working pattern for the
+    ## regular DSF path) rather than the sensor_lut name, or it crashes
+    ## trying to look the sensor up in ACOLITE's static sensor RSR registry
+    ## (confirmed 2026-09-22: KeyError 'HYPSO2' in aerlut/import_lut.py
+    ## without this).
+    hyper = sensor in ac.config['hyper_sensors']
+    if hyper:
         rsr = ac.shared.rsr_hyper(gem.gatts['band_waves'], gem.gatts['band_widths'], step=0.1)
         rsrd = ac.shared.rsr_dict(rsrd = {sensor_lut : {'rsr' : rsr}})
     else:
@@ -810,7 +818,7 @@ def radcor(ncf, settings = None):
     # Import LUTs:
     #
 
-    lutdw = ac.aerlut.import_luts(add_rsky = add_rsky, par = romix_par, sensor = sensor_lut,
+    lutdw = ac.aerlut.import_luts(add_rsky = add_rsky, par = romix_par, sensor = None if hyper else sensor_lut,
         lut_par = ['utott', 'dtott', 'astot', 'romix', 'tray', 'taer', 'ttot', 'dutott', 'utotr', 'utota', 'asray', 'asaer'], ## AC 2024-09-09 ## Added asray and asaer for SAF calculation
         base_luts = aer_luts, return_lut_array = False)
 
