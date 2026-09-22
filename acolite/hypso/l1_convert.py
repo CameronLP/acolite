@@ -209,48 +209,6 @@ def l1_convert(inputfile, output = None, settings = None):
         gatts['raa'] = np.abs(gatts['saa']-gatts['vaa'])
         while gatts['raa'] > 180: gatts['raa'] = np.abs(gatts['raa']-360)
 
-        ## scene pixel size (GSD), computed dynamically from this capture's own
-        ## geolocation grid - HYPSO isn't in radcor's own hardcoded sensor/
-        ## resolution table (acolite/adjacency/radcor/radcor.py), which without
-        ## this attribute just refuses to run ('RAdCor processing not
-        ## implemented for HYPSO2'). Median great-circle distance between
-        ## adjacent pixels, along- and across-track computed separately then
-        ## combined as a geometric mean - HYPSO's own pixel grid is strongly
-        ## anisotropic (pushbroom: across-track set by optics, along-track by
-        ## platform motion/frame rate - ~8x apart in one real capture, e.g.
-        ## 876m along-track vs 108m across-track), so neither a plain pooled
-        ## median nor picking one direction is a good single-scalar summary
-        ## for radcor's own isotropic/circular-PSF kernel-radius computation;
-        ## the geometric mean at least avoids being wrong by the full ~8x in
-        ## either direction. This is a genuine approximation, not a fix -
-        ## radcor's circular-PSF assumption doesn't match HYPSO's swath
-        ## geometry regardless of this value; see project memory for the full
-        ## caveat before trusting radcor's own quantitative output for HYPSO.
-        def _pixel_size_m(lat2d, lon2d):
-            R_EARTH = 6371000.0
-            def _hav(lat1, lon1, lat2, lon2):
-                p1, p2 = np.radians(lat1), np.radians(lat2)
-                dp, dl = np.radians(lat2-lat1), np.radians(lon2-lon1)
-                a = np.sin(dp/2)**2 + np.cos(p1)*np.cos(p2)*np.sin(dl/2)**2
-                return 2*R_EARTH*np.arcsin(np.sqrt(np.clip(a, 0, 1)))
-            d_along = _hav(lat2d[:-1,:], lon2d[:-1,:], lat2d[1:,:], lon2d[1:,:])
-            d_across = _hav(lat2d[:,:-1], lon2d[:,:-1], lat2d[:,1:], lon2d[:,1:])
-            m_along, m_across = np.nanmedian(d_along), np.nanmedian(d_across)
-            return float(np.sqrt(m_along*m_across)), float(m_along), float(m_across)
-        try:
-            gsd, gsd_along, gsd_across = _pixel_size_m(lat, lon)
-            ## duplicated, not [gsd] - a single-element list attribute
-            ## collapses to a bare scalar on NetCDF write/read-back (confirmed
-            ## 2026-09-22: radcor.py's own gem.gatts['scene_pixel_size'][0]
-            ## crashed with "invalid index to scalar variable" against a
-            ## 1-element version); radcor only ever reads index [0], so this
-            ## is exact, not an approximation on top of the GSD one above.
-            gatts['scene_pixel_size'] = [gsd, gsd]
-            print('Computed scene_pixel_size={:.1f}m (along-track {:.1f}m, across-track {:.1f}m, geometric mean)'.format(
-                gsd, gsd_along, gsd_across))
-        except Exception as ex:
-            print('Could not compute scene_pixel_size dynamically: {}'.format(ex))
-
         ## store band info in gatts
         gatts['band_waves'] = waves # [bands[w]['wave'] for w in bands]
         gatts['band_widths'] = fwhm # [bands[w]['width'] for w in bands]
