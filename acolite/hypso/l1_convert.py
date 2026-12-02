@@ -49,9 +49,15 @@ def l1_convert(inputfile, output = None, settings = None):
             print('HYPSO processing of sensor {} not configured'.format(gatts['instrument']))
             continue
 
-        if gatts['processing_level'] == 'L1C':
+        ## hypso-package product format 3.0: L1B is TOA radiance (read here as 'L1C', the old name),
+        ## L1C is TOA reflectance (read as 'L1D'); bands and geometry are in the root group.
+        ## Older products (radiance in an L1C, /products and /geometry groups) are not read.
+        if not str(gatts.get('product_format_version', '')).startswith('3'):
+            print('HYPSO products before format 3.0 are not read (file has format {})'.format(gatts.get('product_format_version', 'unknown')))
+            continue
+        if gatts['processing_level'] == 'L1B':
             processing_level = 'L1C'
-        elif gatts['processing_level'] == 'L1D':
+        elif gatts['processing_level'] == 'L1C':
             processing_level = 'L1D'
             setu['output_lt'] = False
         else:
@@ -75,19 +81,19 @@ def l1_convert(inputfile, output = None, settings = None):
         if processing_level == 'L1C':
 
             ## get band information - TOA radiance
-            if 'Lt' in f['/products']:
+            if 'Lt' in f['/']:
                 lt_pars = 'Lt'
-                attributes = {k: f['/products']['Lt'].attrs[k] for k in f['/products']['Lt'].attrs.keys() if k != 'DIMENSION_LIST'}
+                attributes = {k: f['/']['Lt'].attrs[k] for k in f['/']['Lt'].attrs.keys() if k != 'DIMENSION_LIST'}
                 waves = attributes['wavelengths']
                 fwhm = attributes['fwhm']
             else:
                 lt_pars = []
                 waves = []
                 fwhm = []
-                for ds in f['/products']:
+                for ds in f['/']:
                     if ds.startswith('Lt_'):
                         lt_pars.append(ds)
-                        att = {k: f['/products'][ds].attrs[k] for k in f['/products'][ds].attrs.keys() if k != 'DIMENSION_LIST'}
+                        att = {k: f['/'][ds].attrs[k] for k in f['/'][ds].attrs.keys() if k != 'DIMENSION_LIST'}
                         waves.append(att['wavelength'][0])
                         fwhm.append(att['fwhm'][0])
 
@@ -96,19 +102,19 @@ def l1_convert(inputfile, output = None, settings = None):
 
 
             ## get band information - TOA reflectance
-            if 'rhot' in f['/products']:
+            if 'rhot' in f['/']:
                 lt_pars = 'rhot'
-                attributes = {k: f['/products']['rhot'].attrs[k] for k in f['/products']['rhot'].attrs.keys() if k != 'DIMENSION_LIST'}
+                attributes = {k: f['/']['rhot'].attrs[k] for k in f['/']['rhot'].attrs.keys() if k != 'DIMENSION_LIST'}
                 waves = attributes['wavelengths']
                 fwhm = attributes['fwhm']
             else:
                 lt_pars = []
                 waves = []
                 fwhm = []
-                for ds in f['/products']:
+                for ds in f['/']:
                     if ds.startswith('rhot_'):
                         lt_pars.append(ds)
-                        att = {k: f['/products'][ds].attrs[k] for k in f['/products'][ds].attrs.keys() if k != 'DIMENSION_LIST'}
+                        att = {k: f['/'][ds].attrs[k] for k in f['/'][ds].attrs.keys() if k != 'DIMENSION_LIST'}
                         waves.append(att['wavelength'][0])
                         fwhm.append(att['fwhm'][0])
 
@@ -135,8 +141,8 @@ def l1_convert(inputfile, output = None, settings = None):
 
 
         ## time
-        if 'unixtime' in f['/geometry/']:
-            utime = f['/geometry/']['unixtime'][:]
+        if 'unixtime' in f['/']:
+            utime = f['/']['unixtime'][:]
             start_time = datetime.datetime.utcfromtimestamp(utime[0])
             stop_time = datetime.datetime.utcfromtimestamp(utime[-1])
             dt = start_time + (stop_time-start_time)
@@ -144,8 +150,8 @@ def l1_convert(inputfile, output = None, settings = None):
             dt = dateutil.parser.parse(gatts['timestamp_acquired'].strip('Z')) ## timestamp format is wrong, has both +00:00 and Z
 
         ## read lat and lon
-        lat = f['/geometry/']['latitude'][:]
-        lon = f['/geometry/']['longitude'][:]
+        lat = f['/']['latitude'][:]
+        lon = f['/']['longitude'][:]
 
         sub = None
         if setu['limit'] is not None:
@@ -158,15 +164,15 @@ def l1_convert(inputfile, output = None, settings = None):
 
         ## geometry
         if sub is None:
-            vza = f['/geometry/']['sensor_zenith'][:]
-            vaa = f['/geometry/']['sensor_azimuth'][:]
-            sza = f['/geometry/']['solar_zenith'][:]
-            saa = f['/geometry/']['solar_azimuth'][:]
+            vza = f['/']['sensor_zenith'][:]
+            vaa = f['/']['sensor_azimuth'][:]
+            sza = f['/']['solar_zenith'][:]
+            saa = f['/']['solar_azimuth'][:]
         else:
-            vza = f['/geometry/']['sensor_zenith'][sub[1]:sub[1]+sub[3],sub[0]:sub[0]+sub[2]]
-            vaa = f['/geometry/']['sensor_azimuth'][sub[1]:sub[1]+sub[3],sub[0]:sub[0]+sub[2]]
-            sza = f['/geometry/']['solar_zenith'][sub[1]:sub[1]+sub[3],sub[0]:sub[0]+sub[2]]
-            saa = f['/geometry/']['solar_azimuth'][sub[1]:sub[1]+sub[3],sub[0]:sub[0]+sub[2]]
+            vza = f['/']['sensor_zenith'][sub[1]:sub[1]+sub[3],sub[0]:sub[0]+sub[2]]
+            vaa = f['/']['sensor_azimuth'][sub[1]:sub[1]+sub[3],sub[0]:sub[0]+sub[2]]
+            sza = f['/']['solar_zenith'][sub[1]:sub[1]+sub[3],sub[0]:sub[0]+sub[2]]
+            saa = f['/']['solar_azimuth'][sub[1]:sub[1]+sub[3],sub[0]:sub[0]+sub[2]]
 
         ## compute relative azimuth angle
         raa = np.abs(saa-vaa)
@@ -261,18 +267,18 @@ def l1_convert(inputfile, output = None, settings = None):
         if processing_level == 'L1C':
             if (lt_pars == 'Lt') & (setu['hyper_read_cube']):
                 if sub is None:
-                    data = f['/products']['Lt'][:]
+                    data = f['/']['Lt'][:]
                 else:
-                    data= f['/products']['Lt'][sub[1]:sub[1]+sub[3],sub[0]:sub[0]+sub[2], :]
+                    data= f['/']['Lt'][sub[1]:sub[1]+sub[3],sub[0]:sub[0]+sub[2], :]
                 nbands = data.shape[2]
                 data_dimensions = data.shape[0], data.shape[1]
 
         elif processing_level == 'L1D':
             if (lt_pars == 'rhot') & (setu['hyper_read_cube']):
                 if sub is None:
-                    data = f['/products']['rhot'][:]
+                    data = f['/']['rhot'][:]
                 else:
-                    data= f['/products']['rhot'][sub[1]:sub[1]+sub[3],sub[0]:sub[0]+sub[2], :]
+                    data= f['/']['rhot'][sub[1]:sub[1]+sub[3],sub[0]:sub[0]+sub[2], :]
                 nbands = data.shape[2]
                 data_dimensions = data.shape[0], data.shape[1]
         else:
@@ -294,14 +300,14 @@ def l1_convert(inputfile, output = None, settings = None):
                         cdata_radiance = data[:,:,bi]
                     else:
                         if sub is None:
-                            cdata_radiance = f['/products']['Lt'][:, :, bi]
+                            cdata_radiance = f['/']['Lt'][:, :, bi]
                         else:
-                            cdata_radiance = f['/products']['Lt'][sub[1]:sub[1]+sub[3],sub[0]:sub[0]+sub[2], bi]
+                            cdata_radiance = f['/']['Lt'][sub[1]:sub[1]+sub[3],sub[0]:sub[0]+sub[2], bi]
                 else:
                     if sub is None:
-                        cdata_radiance = f['/products'][lt_pars[bi]][:]
+                        cdata_radiance = f['/'][lt_pars[bi]][:]
                     else:
-                        cdata_radiance = f['/products'][lt_pars[bi]][sub[1]:sub[1]+sub[3],sub[0]:sub[0]+sub[2]]
+                        cdata_radiance = f['/'][lt_pars[bi]][sub[1]:sub[1]+sub[3],sub[0]:sub[0]+sub[2]]
 
                 if setu['output_lt']:
                     ## write toa radiance
@@ -322,14 +328,14 @@ def l1_convert(inputfile, output = None, settings = None):
                         cdata_reflectance = data[:,:,bi]
                     else:
                         if sub is None:
-                            cdata_reflectance = f['/products']['rhot'][:, :, bi]
+                            cdata_reflectance = f['/']['rhot'][:, :, bi]
                         else:
-                            cdata_reflectance = f['/products']['rhot'][sub[1]:sub[1]+sub[3],sub[0]:sub[0]+sub[2], bi]
+                            cdata_reflectance = f['/']['rhot'][sub[1]:sub[1]+sub[3],sub[0]:sub[0]+sub[2], bi]
                 else:
                     if sub is None:
-                        cdata_reflectance = f['/products'][lt_pars[bi]][:]
+                        cdata_reflectance = f['/'][lt_pars[bi]][:]
                     else:
-                        cdata_reflectance = f['/products'][lt_pars[bi]][sub[1]:sub[1]+sub[3],sub[0]:sub[0]+sub[2]]
+                        cdata_reflectance = f['/'][lt_pars[bi]][sub[1]:sub[1]+sub[3],sub[0]:sub[0]+sub[2]]
 
                 ## compute reflectance
                 cdata = cdata_reflectance
